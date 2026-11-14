@@ -26,6 +26,8 @@ wheels/
 
 # Virtual environments
 .venv/
+.uv_cache/
+.uv_python/
 env/
 venv/
 ENV/
