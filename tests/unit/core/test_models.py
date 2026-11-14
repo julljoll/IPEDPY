@@ -3,7 +3,6 @@ Pruebas unitarias para los modelos nucleares Item, CaseData y constantes de prop
 """
 
 from datetime import UTC, datetime
-
 from pathlib import Path
 
 from ipedpy.core.case import CaseData, CaseInfo
