@@ -8,6 +8,9 @@ from ipedpy.parsers.mobile.android.accounts import (
 )
 from ipedpy.parsers.mobile.android.calls import AndroidCallLogExtractor
 from ipedpy.parsers.mobile.android.contacts import AndroidContactsExtractor
+from ipedpy.parsers.mobile.android.content_provider_parser import (
+    AndroidContentProviderParser,
+)
 from ipedpy.parsers.mobile.android.notifications import (
     AndroidNotificationExtractor,
     AndroidNotificationRecord,
@@ -27,6 +30,7 @@ __all__ = [
     "AndroidAccountsExtractor",
     "AndroidCallLogExtractor",
     "AndroidContactsExtractor",
+    "AndroidContentProviderParser",
     "AndroidNotificationExtractor",
     "AndroidNotificationRecord",
     "AndroidSmsExtractor",

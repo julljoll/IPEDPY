@@ -16,6 +16,7 @@ from rich.table import Table
 
 from ipedpy.android.ab_unpacker import AndroidBackupUnpacker
 from ipedpy.android.adb_engine import AdbForensicEngine
+from ipedpy.android.live_extractor import LiveAndroidExtractor
 from ipedpy.android.version_matrix import AndroidVersionMatrix
 from ipedpy.core.case import CaseInfo
 from ipedpy.core.datasource import DataSource
@@ -197,6 +198,65 @@ def cmd_enforce_airplane(
     table.add_row("SHA-256 del Screenshot PNG", audit.screenshot_sha256 or "—")
     table.add_row("SHA-256 de Jerarquía UI XML", audit.ui_hierarchy_xml_sha256 or "—")
     table.add_row("Dictamen Fase F1", audit.compliance_status)
+    console.print(table)
+
+
+@app.command("extract-usb")
+def cmd_extract_usb(
+    output_tar: Annotated[
+        Path,
+        typer.Argument(
+            help="Ruta del contenedor .tar de salida (ej. Z:\\evidencias_f1_f2\\Extraccion_USB.tar)"
+        ),
+    ],
+    case_number: Annotated[
+        str,
+        typer.Option("--case-number", "-c", help="Número de expediente judicial"),
+    ] = "CASE-2026-001",
+    serial: Annotated[
+        str | None,
+        typer.Option("--serial", "-s", help="Serial ADB del dispositivo (opcional)"),
+    ] = None,
+    scroll_frames: Annotated[
+        int,
+        typer.Option(
+            "--scroll-frames",
+            help="Cantidad de capturas secuenciales con Auto-Scroll en RAM (0 = solo captura F1 inicial)",
+        ),
+    ] = 0,
+) -> None:
+    """[Fase F1 FCCO] Ejecuta la extracción USB en vivo Todo-en-Uno (Modo Avión + IMEI + Content Providers + Dumpsys + Auto-Scroll) hacia un .tar sellado."""
+    extractor = LiveAndroidExtractor()
+    report = extractor.extract_live_usb_to_tar(
+        output_tar_path=output_tar,
+        case_id=case_number,
+        serial=serial,
+        auto_airplane_mode=True,
+        scroll_frames=scroll_frames,
+    )
+
+    table = Table(title=f"Extracción Forense USB en Vivo (Fase F1) — Caso {case_number}")
+    table.add_column("Métrica / Certificación", style="cyan")
+    table.add_column("Valor Pericial", style="bold green", no_wrap=True)
+    table.add_row(
+        "Dispositivo",
+        f"{report.device_identity.manufacturer} {report.device_identity.model} (Android {report.device_identity.android_version}, SDK {report.device_identity.sdk_int})",
+    )
+    table.add_row(
+        "IMEI Slot 1 (Luhn)",
+        f"{report.imei_slot_1 or 'N/A'} ({'VÁLIDO' if report.imei_slot_1_luhn_valid else 'N/A'})",
+    )
+    table.add_row(
+        "IMEI Slot 2 (Luhn)",
+        f"{report.imei_slot_2 or 'N/A'} ({'VÁLIDO' if report.imei_slot_2_luhn_valid else 'N/A'})",
+    )
+    table.add_row(
+        "Modo Avión (Aislamiento RF)",
+        "ACTIVO Y CERTIFICADO" if report.airplane_audit.airplane_mode_enabled else "INACTIVO",
+    )
+    table.add_row("Pantallas Auto-Scroll Capturadas", str(report.scrolling_frames_captured))
+    table.add_row("Contenedor POSIX PAX TAR", str(report.tar_summary.tar_path))
+    table.add_row("HASH GÉNESIS SHA-256 (PRCC)", report.tar_summary.container_sha256)
     console.print(table)
 
 

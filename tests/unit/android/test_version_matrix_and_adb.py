@@ -220,3 +220,107 @@ Result: Parcel(
     assert audit.screenshot_sha256 is not None and len(audit.screenshot_sha256) == 64
     assert audit.ui_hierarchy_xml_sha256 is not None and len(audit.ui_hierarchy_xml_sha256) == 64
     assert (tmp_path / "F1_RF_Isolation_Audit_R58M998877Z.json").is_file()
+
+
+def test_live_android_extractor_and_content_provider_pipeline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ipedpy.android.live_extractor import LiveAndroidExtractor
+    from ipedpy.core.case import CaseInfo
+    from ipedpy.datasource.archive import ArchiveDataSource
+    from ipedpy.engine.pipeline import ForensicPipeline
+    from ipedpy.index.search_engine import ForensicSearchIndex
+
+    png_base = (
+        b"\x89PNG\r\n\x1a\n"
+        + b"\x00\x00\x00\rIHDR"
+        + (1080).to_bytes(4, "big")
+        + (2400).to_bytes(4, "big")
+        + b"\x08\x06\x00\x00\x00"
+    )
+    # 3 capturas: Frame 1 y Frame 2 distintos, Frame 3 idéntico a Frame 2 (fin de scroll detectado)
+    frames_seq = [
+        png_base + (b"FRAME_1_" * 800),
+        png_base + (b"FRAME_2_" * 800),
+        png_base + (b"FRAME_2_" * 800),
+    ]
+    call_idx = {"screen": 0}
+
+    def fake_live_run_safe(
+        self: AdbForensicEngine,
+        args: list[str],
+        serial: str | None = None,
+        timeout: int = 30,
+        allow_intrusive: bool = False,
+    ) -> bytes:
+        cmd_str = " ".join(args)
+        if "settings get global airplane_mode_on" in cmd_str:
+            return b"1\n"
+        if "cmd connectivity airplane-mode" in cmd_str:
+            return b"enabled\n"
+        if "screencap -p" in cmd_str:
+            idx = min(call_idx["screen"], len(frames_seq) - 1)
+            call_idx["screen"] += 1
+            return frames_seq[idx]
+        if "uiautomator dump /dev/tty" in cmd_str:
+            return f'<?xml version="1.0"?><hierarchy><node index="{call_idx["screen"]}"/></hierarchy>'.encode()
+        if "getprop" in cmd_str:
+            return b"[ro.serialno]: [ZX1G42]\n[ro.product.manufacturer]: [Google]\n[ro.product.model]: [Pixel 9]\n[ro.build.version.release]: [15]\n[ro.build.version.sdk]: [35]\n"
+        if "iphonesubinfo" in cmd_str:
+            # IMEI válido Luhn: 490154203237518
+            return b"Result: Parcel(0x00: 00000000 '4.9.0.1.5.4.2.0.3.2.3.7.5.1.8.')\n"
+        if "content://sms/" in cmd_str:
+            return "Row: 0 _id=101, address=+584129998877, date=1710000000000, type=1, read=1, body=Transferencia confirmada a bóveda offshore Suiza\n".encode()
+        if "content://call_log/calls" in cmd_str:
+            return b"Row: 0 _id=202, number=+584141112233, date=1710000500000, duration=320, type=1, name=Testigo Clave\n"
+        if "content://com.android.contacts/data/phones/" in cmd_str:
+            return b"Row: 0 _id=303, display_name=Fiscalia Superior, data1=+582125550000, account_name=perito@mp.gob\n"
+        if "dumpsys notification" in cmd_str:
+            return b"  NotificationRecord(0x1a2b: pkg=com.whatsapp user=UserHandle{0} id=1 tag=null importance=4)\n    extras={\n      android.title=String (Socio)\n      android.text=String (Borra el chat ahora)\n    }\n"
+        return b""
+
+    monkeypatch.setattr(AdbForensicEngine, "run_safe", fake_live_run_safe)
+
+    out_tar = tmp_path / "Extraccion_USB_Caso01.tar"
+    extractor = LiveAndroidExtractor()
+    # Reiniciar contador de pantallas para que F1 tome index 0 y auto-scroll tome index 1, 2, 2
+    frames_seq.insert(0, png_base + (b"F1_INIT_" * 800))
+
+    report = extractor.extract_live_usb_to_tar(
+        output_tar_path=out_tar,
+        case_id="MP-2026-999",
+        serial="ZX1G42",
+        auto_airplane_mode=True,
+        scroll_frames=5,
+    )
+
+    assert report.airplane_audit.airplane_mode_enabled is True
+    assert report.imei_slot_1 == "490154203237518"
+    assert report.imei_slot_1_luhn_valid is True
+    # Auto-scroll debe haberse detenido en 2 cuadros al detectar que el 3ro era idéntico al 2do
+    assert report.scrolling_frames_captured == 2
+    assert out_tar.is_file()
+    assert len(report.tar_summary.container_sha256) == 64
+
+    # Procesar el contenedor .tar recién adquirido con ForensicPipeline y buscar en FTS5
+    case_out = tmp_path / "case_out"
+    pipeline = ForensicPipeline(
+        case_info=CaseInfo(
+            case_number="MP-2026-999",
+            investigator="Perito",
+            description="Test USB Live",
+            output_dir=case_out,
+        ),
+        passphrase="Test-Passphrase-2026",
+    )
+    exec_res = pipeline.run(ArchiveDataSource(out_tar))
+    assert exec_res.html_report_path.is_file()
+
+    idx = ForensicSearchIndex(exec_res.index_db_path)
+    try:
+        hits_sms = idx.search("offshore")
+        assert len(hits_sms) >= 1
+        hits_contact = idx.search("Fiscalia")
+        assert len(hits_contact) >= 1
+    finally:
+        idx.close()

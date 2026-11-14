@@ -16,6 +16,9 @@ from ipedpy.parsers.base import BaseParser
 from ipedpy.parsers.mobile.android.accounts import AndroidAccountsExtractor
 from ipedpy.parsers.mobile.android.calls import AndroidCallLogExtractor
 from ipedpy.parsers.mobile.android.contacts import AndroidContactsExtractor
+from ipedpy.parsers.mobile.android.content_provider_parser import (
+    AndroidContentProviderParser,
+)
 from ipedpy.parsers.mobile.android.notifications import AndroidNotificationExtractor
 from ipedpy.parsers.mobile.android.sms import AndroidSmsExtractor
 from ipedpy.parsers.mobile.android.usagestats import AndroidUsageStatsParser
@@ -49,6 +52,8 @@ class AndroidSystemParser(BaseParser):
             return True
         if "usagestats" in lower or "dumpsys_notification" in lower:
             return True
+        if lower in ("content_sms.txt", "content_call_log.txt", "content_contacts.txt"):
+            return True
         return False
 
     def parse(self, item: Item, stream: BinaryIO) -> list[Item]:
@@ -63,6 +68,17 @@ class AndroidSystemParser(BaseParser):
 
         if "dumpsys_notification" in lower:
             return self._parse_notifications(item, stream.read().decode("utf-8", errors="ignore"))
+
+        if lower == "content_sms.txt":
+            return self._parse_content_sms(item, stream.read().decode("utf-8", errors="ignore"))
+
+        if lower == "content_call_log.txt":
+            return self._parse_content_calls(item, stream.read().decode("utf-8", errors="ignore"))
+
+        if lower == "content_contacts.txt":
+            return self._parse_content_contacts(
+                item, stream.read().decode("utf-8", errors="ignore")
+            )
 
         # Artefactos basados en SQLite
         with tempfile.NamedTemporaryFile(suffix=f"_{item.name}", delete=False) as tmp:
@@ -243,5 +259,74 @@ class AndroidSystemParser(BaseParser):
             sub.set_extra_attribute("notification:package", rec.package_name)
             sub.set_extra_attribute("notification:title", rec.title)
             sub.set_extra_attribute("notification:text", rec.text)
+            items.append(sub)
+        return items
+
+    def _parse_content_sms(self, parent: Item, text: str) -> list[Item]:
+        msgs = AndroidContentProviderParser.parse_sms_query(text)
+        items: list[Item] = []
+        for idx, msg in enumerate(msgs, start=1):
+            sub_id = (parent.id * 100000) + idx
+            sub = Item(
+                id=sub_id,
+                parent_ids=[parent.id],
+                name=f"SMS_CP_{msg.id}",
+                path=f"{parent.path}/SMS_CP_{msg.id}",
+                created=msg.timestamp,
+                subitem=True,
+                media_type="application/x-iped-chat-message",
+                content=msg.text or "",
+            )
+            sub.add_category("Comunicação/SMS")
+            sub.set_extra_attribute(ExtraProperties.MESSAGE_BODY, msg.text or "")
+            sub.set_extra_attribute(ExtraProperties.COMMUNICATION_FROM, msg.sender)
+            if msg.recipient:
+                sub.set_extra_attribute(ExtraProperties.COMMUNICATION_TO, msg.recipient)
+            items.append(sub)
+        return items
+
+    def _parse_content_calls(self, parent: Item, text: str) -> list[Item]:
+        calls = AndroidContentProviderParser.parse_call_log_query(text)
+        items: list[Item] = []
+        for idx, call in enumerate(calls, start=1):
+            sub_id = (parent.id * 100000) + idx
+            sub = Item(
+                id=sub_id,
+                parent_ids=[parent.id],
+                name=f"Call_CP_{call.id}_{call.phone_number}",
+                path=f"{parent.path}/Call_CP_{call.id}",
+                created=call.timestamp,
+                subitem=True,
+                media_type="application/x-iped-call-record",
+                content=(
+                    f"Llamada {call.call_type.value} con {call.phone_number} "
+                    f"({call.contact_name or 'Sin nombre'}) - {call.duration_seconds}s"
+                ),
+            )
+            sub.add_category("Comunicação/Chamadas")
+            sub.set_extra_attribute("call:number", call.phone_number)
+            sub.set_extra_attribute("call:type", call.call_type.value)
+            sub.set_extra_attribute("call:duration", call.duration_seconds)
+            items.append(sub)
+        return items
+
+    def _parse_content_contacts(self, parent: Item, text: str) -> list[Item]:
+        contacts = AndroidContentProviderParser.parse_contacts_query(text)
+        items: list[Item] = []
+        for idx, c in enumerate(contacts, start=1):
+            sub_id = (parent.id * 100000) + idx
+            phones = ", ".join(c.phone_numbers)
+            sub = Item(
+                id=sub_id,
+                parent_ids=[parent.id],
+                name=f"Contact_CP_{c.name}",
+                path=f"{parent.path}/Contact_CP_{c.id}",
+                subitem=True,
+                media_type="application/x-iped-contact",
+                content=f"Contacto: {c.name} | Tel: {phones}",
+            )
+            sub.add_category("Contatos")
+            sub.set_extra_attribute("contact:name", c.name)
+            sub.set_extra_attribute("contact:phones", c.phone_numbers)
             items.append(sub)
         return items

@@ -36,6 +36,7 @@ if SRC_DIR.exists() and str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from ipedpy.android.adb_engine import AdbForensicEngine  # noqa: E402
+from ipedpy.android.live_extractor import LiveAndroidExtractor  # noqa: E402
 from ipedpy.core.case import CaseInfo  # noqa: E402
 from ipedpy.core.datasource import DataSource  # noqa: E402
 from ipedpy.datasource.archive import ArchiveDataSource  # noqa: E402
@@ -344,6 +345,47 @@ def action_enforce_airplane_mode() -> None:
         print(f"\n{ROJO}{ERR_ICON} No se pudo auditar el dispositivo vía ADB: {e}{RESET}")
 
 
+def action_extract_usb_live() -> None:
+    """[Fase F1] Extracción USB en Vivo Todo-en-Uno (.TAR + Auto-Scroll + Hash Génesis SHA-256)."""
+    layout = get_active_forensic_layout()
+    case_num = (
+        input(f"\n{LIMA}Número de Expediente / Actuación [MP-2026-0001]: {RESET}").strip()
+        or "MP-2026-0001"
+    )
+    serial_in = input(
+        f"{LIMA}Serial ADB del dispositivo (deje vacío para usar el teléfono conectado): {RESET}"
+    ).strip()
+    scroll_in = input(
+        f"{LIMA}Cantidad de pantallas con Auto-Scroll en RAM a capturar [0 = solo captura F1]: {RESET}"
+    ).strip()
+    try:
+        scroll_frames = int(scroll_in) if scroll_in else 0
+    except ValueError:
+        scroll_frames = 0
+
+    out_tar = layout.evidencias_f1_f2 / f"Extraccion_USB_{case_num}.tar"
+    extractor = LiveAndroidExtractor()
+    try:
+        report = extractor.extract_live_usb_to_tar(
+            output_tar_path=out_tar,
+            case_id=case_num,
+            serial=serial_in or None,
+            auto_airplane_mode=True,
+            scroll_frames=scroll_frames,
+        )
+        print(
+            f"\n{VERDE}{BOLD}{OK_ICON} EXTRACCIÓN USB EN VIVO FINALIZADA CON ÉXITO (FASE F1){RESET}"
+            f"\n {CYAN}Dispositivo                :{RESET} {report.device_identity.manufacturer} {report.device_identity.model} (Android {report.device_identity.android_version})"
+            f"\n {CYAN}IMEI 1 / IMEI 2            :{RESET} {report.imei_slot_1 or 'N/A'} / {report.imei_slot_2 or 'N/A'}"
+            f"\n {CYAN}Aislamiento Modo Avión     :{RESET} {'ACTIVO' if report.airplane_audit.airplane_mode_enabled else 'INACTIVO'}"
+            f"\n {CYAN}Capturas Auto-Scroll (RAM) :{RESET} {report.scrolling_frames_captured}"
+            f"\n {CYAN}Contenedor Forense (.TAR)  :{RESET} {report.tar_summary.tar_path}"
+            f"\n {VERDE}{BOLD}HASH GÉNESIS SHA-256 (PRCC):{RESET} {VERDE}{report.tar_summary.container_sha256}{RESET}"
+        )
+    except Exception as e:
+        print(f"\n{ROJO}{ERR_ICON} Error durante la extracción USB en vivo: {e}{RESET}")
+
+
 def interactive_menu() -> None:
     """Menú interactivo guiado por las 6 Fases Canónicas ISO / MUCC-2017 (F0 a F5)."""
     while True:
@@ -372,10 +414,13 @@ def interactive_menu() -> None:
         print(
             f" {VERDE}8.{RESET} [Fase F1]    Verificar / Activar Modo Avión Automático + Screenshot SHA-256"
         )
+        print(
+            f" {VERDE}9.{RESET} [Fase F1]    Extracción USB en Vivo Todo-en-Uno (.TAR + Auto-Scroll + Hash Génesis)"
+        )
         print(f" {AMARILLO}0.{RESET} Salir del Laboratorio")
 
         try:
-            choice = input(f"\n{LIMA}Selecciona una operación pericial [0-8]: {RESET}").strip()
+            choice = input(f"\n{LIMA}Selecciona una operación pericial [0-9]: {RESET}").strip()
             if choice == "1":
                 check_environment()
             elif choice == "2":
@@ -392,11 +437,13 @@ def interactive_menu() -> None:
                 action_mount_vhdx()
             elif choice == "8":
                 action_enforce_airplane_mode()
+            elif choice == "9":
+                action_extract_usb_live()
             elif choice in ("0", "q", "exit", "salir"):
                 print(f"\n{VERDE}¡Sesión pericial finalizada con éxito!{RESET}\n")
                 break
             else:
-                print(f"{ROJO}Opción no válida. Selecciona un número entre 0 y 8.{RESET}")
+                print(f"{ROJO}Opción no válida. Selecciona un número entre 0 y 9.{RESET}")
         except (KeyboardInterrupt, EOFError):
             print(f"\n\n{VERDE}¡Sesión pericial finalizada!{RESET}\n")
             break
