@@ -1,0 +1,88 @@
+name: CI & Windows Forensic Build
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  quality-and-tests:
+    name: Quality & Strict Typing (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          uv venv .venv
+          uv pip install --python .venv -e ".[dev]"
+
+      - name: Run Ruff Linter
+        run: uv run ruff check src tests
+
+      - name: Run Mypy Strict Type Check
+        run: uv run mypy src tests
+
+      - name: Run Pytest Suite
+        run: uv run pytest -v --cov=ipedpy tests/
+
+  build-windows-executable:
+    name: Build Standalone Windows Executable (.exe)
+    needs: quality-and-tests
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv and Python 3.11
+        uses: astral-sh/setup-uv@v4
+        with:
+          python-version: "3.11"
+
+      - name: Install package and PyInstaller
+        run: |
+          uv venv .venv
+          uv pip install --python .venv -e ".[dev]" pyinstaller
+
+      - name: Download Official Google Android Platform-Tools for Windows
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path "tools" -Force | Out-Null
+          Invoke-WebRequest -Uri "https://dl.google.com/android/repository/platform-tools-latest-windows.zip" -OutFile "tools\platform-tools.zip"
+          Expand-Archive -Path "tools\platform-tools.zip" -DestinationPath "tools" -Force
+          Remove-Item "tools\platform-tools.zip" -Force
+
+      - name: Build Standalone ipedpy.exe
+        run: |
+          uv run pyinstaller packaging/windows/ipedpy.spec --clean
+
+      - name: Smoke Test Windows Executable
+        shell: pwsh
+        run: |
+          .\dist\ipedpy.exe android-matrix --sdk 34
+
+      - name: Upload Windows Portable Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: IPEDPY-Windows-x64-Portable
+          path: |
+            dist/ipedpy.exe
+            tools/platform-tools/
+            install_windows.bat
+            install_windows.ps1
+            README.md
+            LICENSE
