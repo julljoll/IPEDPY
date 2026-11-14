@@ -141,3 +141,82 @@ def test_cli_commands(tmp_path: Path) -> None:
     res_hash = runner.invoke(app, ["hash", str(sample_file)])
     assert res_hash.exit_code == 0
     assert "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" in res_hash.stdout
+
+
+def test_airplane_mode_auto_activation_and_ram_screenshot_proof(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1. Prueba de parser de Parcel IMEI (técnica service call iphonesubinfo de AvillaForensics)
+    sample_parcel = """
+Result: Parcel(
+  0x00000000: 00000000 0000000f 00350033 00390038 '........3.5.8.9.'
+  0x00000010: 00300031 00320030 00340033 00360035 '1.0.0.2.3.4.5.6.'
+  0x00000020: 00380037 00000034                   '7.8.4...        ')
+"""
+    imei = AdbForensicEngine.parse_iphonesubinfo_imei(sample_parcel)
+    assert imei == "358910023456784"
+
+    # 2. Clasificación de riesgo para comandos de aislamiento RF
+    assert (
+        AdbForensicEngine.classify_command(
+            ["shell", "cmd", "connectivity", "airplane-mode", "enable"]
+        )
+        == AdbCommandRisk.INTRUSIVE
+    )
+    assert (
+        AdbForensicEngine.classify_command(
+            ["shell", "settings", "get", "global", "airplane_mode_on"]
+        )
+        == AdbCommandRisk.READ
+    )
+
+    # 3. Simulación de dispositivo conectado con Modo Avión APAGADO ('0') que se activa automáticamente
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n"
+        + b"\x00\x00\x00\rIHDR"
+        + (1080).to_bytes(4, "big")
+        + (2400).to_bytes(4, "big")
+        + b"\x08\x06\x00\x00\x00"
+        + (b"A" * 6000)
+    )
+    state = {"airplane": "0"}
+
+    def fake_run_safe(
+        self: AdbForensicEngine,
+        args: list[str],
+        serial: str | None = None,
+        timeout: int = 30,
+        allow_intrusive: bool = False,
+    ) -> bytes:
+        cmd_str = " ".join(args)
+        if "settings get global airplane_mode_on" in cmd_str:
+            return f"{state['airplane']}\n".encode()
+        if "cmd connectivity airplane-mode enable" in cmd_str:
+            assert allow_intrusive is True
+            state["airplane"] = "1"
+            return b""
+        if "cmd connectivity airplane-mode" in cmd_str:
+            return b"disabled\n" if state["airplane"] == "0" else b"enabled\n"
+        if "screencap -p" in cmd_str:
+            return png_bytes
+        if "uiautomator dump /dev/tty" in cmd_str:
+            return b'<?xml version="1.0" encoding="UTF-8"?><hierarchy rotation="0"><node text="Modo Avion"/></hierarchy>'
+        return b""
+
+    monkeypatch.setattr(AdbForensicEngine, "run_safe", fake_run_safe)
+    engine = AdbForensicEngine()
+    audit = engine.verify_or_enable_airplane_mode(
+        output_dir=tmp_path,
+        serial="R58M998877Z",
+        auto_enable=True,
+        capture_screenshot_proof=True,
+        expand_quick_settings=True,
+    )
+
+    assert audit.airplane_mode_enabled is True
+    assert audit.auto_activated_by_examiner is True
+    assert audit.screenshot_path is not None
+    assert Path(audit.screenshot_path).is_file()
+    assert audit.screenshot_sha256 is not None and len(audit.screenshot_sha256) == 64
+    assert audit.ui_hierarchy_xml_sha256 is not None and len(audit.ui_hierarchy_xml_sha256) == 64
+    assert (tmp_path / "F1_RF_Isolation_Audit_R58M998877Z.json").is_file()

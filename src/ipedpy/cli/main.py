@@ -15,6 +15,7 @@ from rich.console import Console
 from rich.table import Table
 
 from ipedpy.android.ab_unpacker import AndroidBackupUnpacker
+from ipedpy.android.adb_engine import AdbForensicEngine
 from ipedpy.android.version_matrix import AndroidVersionMatrix
 from ipedpy.core.case import CaseInfo
 from ipedpy.core.datasource import DataSource
@@ -140,6 +141,63 @@ def cmd_validate_imei(
             f"[bold red]✘ IMEI INVÁLIDO (Fallo de verificación Luhn / 15 dígitos):[/bold red] {imei}"
         )
         raise typer.Exit(code=1)
+
+
+@app.command("enforce-airplane")
+def cmd_enforce_airplane(
+    output_dir: Annotated[
+        Path,
+        typer.Argument(
+            help="Directorio donde guardar la captura PNG de Modo Avión y el Acta JSON F1"
+        ),
+    ],
+    serial: Annotated[
+        str | None,
+        typer.Option("--serial", "-s", help="Serial ADB del dispositivo (opcional)"),
+    ] = None,
+    auto_enable: Annotated[
+        bool,
+        typer.Option(
+            "--auto-enable/--verify-only",
+            help="Activar automáticamente Modo Avión + apagar Wi-Fi/Datos si estaba desactivado",
+        ),
+    ] = True,
+    expand_settings: Annotated[
+        bool,
+        typer.Option(
+            "--expand-settings",
+            help="Desplegar panel de ajustes rápidos antes del screenshot para mostrar icono de avión",
+        ),
+    ] = False,
+) -> None:
+    """[Fase F1 FCCO] Verifica o activa automáticamente el Modo Avión al conectar por USB y toma screenshot PNG en RAM con SHA-256."""
+    engine = AdbForensicEngine()
+    audit = engine.verify_or_enable_airplane_mode(
+        output_dir=output_dir,
+        serial=serial,
+        auto_enable=auto_enable,
+        capture_screenshot_proof=True,
+        expand_quick_settings=expand_settings,
+    )
+
+    table = Table(
+        title="Auditoría de Aislamiento Radioeléctrico (Fase F1 — Modo Avión + Screenshot)"
+    )
+    table.add_column("Parámetro Forense", style="cyan")
+    table.add_column("Resultado Certificado", style="bold green", no_wrap=True)
+    table.add_row("Dispositivo (Serial)", audit.serial)
+    table.add_row("Modo Avión Activo", "SÍ (AISLADO)" if audit.airplane_mode_enabled else "NO")
+    table.add_row(
+        "Activado Automáticamente por IPEDPY",
+        "SÍ (cmd connectivity / settings)"
+        if audit.auto_activated_by_examiner
+        else "No requerido (ya estaba activo)",
+    )
+    table.add_row("Captura de Pantalla (RAM)", audit.screenshot_path or "—")
+    table.add_row("SHA-256 del Screenshot PNG", audit.screenshot_sha256 or "—")
+    table.add_row("SHA-256 de Jerarquía UI XML", audit.ui_hierarchy_xml_sha256 or "—")
+    table.add_row("Dictamen Fase F1", audit.compliance_status)
+    console.print(table)
 
 
 @app.command("sanitize-f5")

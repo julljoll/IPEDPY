@@ -317,6 +317,33 @@ def action_mount_vhdx() -> None:
     )
 
 
+def action_enforce_airplane_mode() -> None:
+    """[Fase F1] Verifica o activa automáticamente el Modo Avión vía USB y toma Screenshot SHA-256 en RAM."""
+    layout = get_active_forensic_layout()
+    serial_in = input(
+        f"\n{LIMA}Serial ADB del dispositivo (deje vacío para usar el teléfono conectado por USB): {RESET}"
+    ).strip()
+    serial = serial_in or None
+    engine = AdbForensicEngine()
+    try:
+        audit = engine.verify_or_enable_airplane_mode(
+            output_dir=layout.evidencias_f1_f2,
+            serial=serial,
+            auto_enable=True,
+            capture_screenshot_proof=True,
+            expand_quick_settings=True,
+        )
+        print(
+            f"\n{VERDE}{BOLD}{OK_ICON} {audit.compliance_status}{RESET}"
+            f"\n {CYAN}Modo Avión Activo          :{RESET} {'SÍ' if audit.airplane_mode_enabled else 'NO'}"
+            f"\n {CYAN}Auto-Activado por Software :{RESET} {'SÍ' if audit.auto_activated_by_examiner else 'No requerido (ya estaba activo)'}"
+            f"\n {CYAN}Captura PNG (RAM -> F1)    :{RESET} {audit.screenshot_path}"
+            f"\n {CYAN}SHA-256 del Screenshot PNG :{RESET} {audit.screenshot_sha256}"
+        )
+    except Exception as e:
+        print(f"\n{ROJO}{ERR_ICON} No se pudo auditar el dispositivo vía ADB: {e}{RESET}")
+
+
 def interactive_menu() -> None:
     """Menú interactivo guiado por las 6 Fases Canónicas ISO / MUCC-2017 (F0 a F5)."""
     while True:
@@ -342,10 +369,13 @@ def interactive_menu() -> None:
         print(
             f" {VERDE}7.{RESET} [Unidad Z:\\] Montar / Verificar Unidad Virtual Forense (.VHDX -> Z:\\)"
         )
+        print(
+            f" {VERDE}8.{RESET} [Fase F1]    Verificar / Activar Modo Avión Automático + Screenshot SHA-256"
+        )
         print(f" {AMARILLO}0.{RESET} Salir del Laboratorio")
 
         try:
-            choice = input(f"\n{LIMA}Selecciona una operación pericial [0-7]: {RESET}").strip()
+            choice = input(f"\n{LIMA}Selecciona una operación pericial [0-8]: {RESET}").strip()
             if choice == "1":
                 check_environment()
             elif choice == "2":
@@ -360,11 +390,13 @@ def interactive_menu() -> None:
                 action_sanitize_f5()
             elif choice == "7":
                 action_mount_vhdx()
+            elif choice == "8":
+                action_enforce_airplane_mode()
             elif choice in ("0", "q", "exit", "salir"):
                 print(f"\n{VERDE}¡Sesión pericial finalizada con éxito!{RESET}\n")
                 break
             else:
-                print(f"{ROJO}Opción no válida. Selecciona un número entre 0 y 7.{RESET}")
+                print(f"{ROJO}Opción no válida. Selecciona un número entre 0 y 8.{RESET}")
         except (KeyboardInterrupt, EOFError):
             print(f"\n\n{VERDE}¡Sesión pericial finalizada!{RESET}\n")
             break

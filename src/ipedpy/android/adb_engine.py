@@ -7,12 +7,14 @@ adb.exe en Windows, perfilado forense de dispositivos Android (API 14 a 36+) y c
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import platform
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 
@@ -56,6 +58,26 @@ class ForensicScreenshot:
     flag_secure_suspected: bool
 
 
+@dataclass(frozen=True)
+class AirplaneModeAudit:
+    """
+    Certificado Forense de Aislamiento Radioeléctrico (Fase F1 - Modo Avión + Evidencia Visual).
+    Registra si el Modo Avión estaba activo al conectar por USB, si fue activado automáticamente
+    por software y sella con SHA-256 la captura de pantalla de comprobación en RAM.
+    """
+
+    serial: str
+    airplane_mode_enabled: bool
+    wifi_disabled: bool
+    auto_activated_by_examiner: bool
+    commands_executed: tuple[str, ...]
+    screenshot_path: str | None
+    screenshot_sha256: str | None
+    ui_hierarchy_xml_sha256: str | None
+    timestamp_utc: str
+    compliance_status: str
+
+
 class AdbForensicEngine:
     """
     Adaptador seguro y determinista para Android Debug Bridge (ADB).
@@ -84,9 +106,10 @@ class AdbForensicEngine:
         """
         Localiza el binario 'adb' o 'adb.exe' siguiendo orden de prioridad forense:
         1. Variable de entorno IPEDPY_ADB_PATH
-        2. Directorio aprovisionado en Windows (%LOCALAPPDATA%\\IPEDPY\\platform-tools\\adb.exe)
-        3. Carpeta local tools/platform-tools/
-        4. PATH del sistema operativo
+        2. Unidad Virtual Forense Z:\\bin\\platform-tools\\adb.exe
+        3. Directorio aprovisionado en Windows (%LOCALAPPDATA%\\IPEDPY\\platform-tools\\adb.exe)
+        4. Carpeta local tools/platform-tools/
+        5. PATH del sistema operativo
         """
         env_path = os.environ.get("IPEDPY_ADB_PATH")
         if env_path and Path(env_path).is_file():
@@ -148,7 +171,19 @@ class AdbForensicEngine:
             shell_cmd = " ".join(args[1:]).lower()
             if re.search(r"\b(rm|mkfs|reboot|wipe|format)\b|dd\s+if=|pm\s+uninstall", shell_cmd):
                 return AdbCommandRisk.FORBIDDEN
-            for intr in ("settings put", "input swipe", "input tap", "input keyevent", "am start"):
+            for intr in (
+                "settings put",
+                "input swipe",
+                "input tap",
+                "input keyevent",
+                "am start",
+                "am broadcast",
+                "cmd connectivity airplane-mode enable",
+                "cmd connectivity airplane-mode disable",
+                "svc wifi",
+                "svc data",
+                "cmd statusbar",
+            ):
                 if intr in shell_cmd:
                     return AdbCommandRisk.INTRUSIVE
             return AdbCommandRisk.READ
@@ -264,3 +299,174 @@ class AdbForensicEngine:
             height=height,
             flag_secure_suspected=flag_secure,
         )
+
+    @staticmethod
+    def parse_airplane_mode_state(settings_output: str, connectivity_output: str = "") -> bool:
+        """
+        Evalúa si el Modo Avión está activo a partir de la salida de:
+        - 'adb shell settings get global airplane_mode_on' ('1')
+        - 'adb shell cmd connectivity airplane-mode' ('enabled')
+        """
+        s_clean = settings_output.strip().lower()
+        c_clean = connectivity_output.strip().lower()
+        return s_clean == "1" or c_clean == "enabled"
+
+    @staticmethod
+    def parse_iphonesubinfo_imei(parcel_output: str) -> str | None:
+        """
+        Decodifica la respuesta Binder Parcel de 'adb shell service call iphonesubinfo 1'
+        (o 'service call iphonesubinfo 4 i32 1' para Dual-SIM) extrayendo el IMEI de 15 dígitos.
+        Inspirado en la técnica de extracción de AvillaForensics sin requerir APKs externos.
+        """
+        # En la salida Parcel de Android, los caracteres UTF-16 aparecen entre comillas simples: '3.5.8.9...'
+        chunks = re.findall(r"'([^']+)'", parcel_output)
+        if not chunks:
+            return None
+        combined = "".join(chunks)
+        digits = "".join(ch for ch in combined if ch.isdigit())
+        if len(digits) >= 15:
+            return digits[:15]
+        return digits if digits else None
+
+    @staticmethod
+    def build_airplane_mode_activation_commands(sdk_int: int = 34) -> list[list[str]]:
+        """
+        Construye la secuencia determinista de comandos ADB para activar el Modo Avión
+        y apagar las radios Wi-Fi y Datos Móviles al enchufar el dispositivo (Fase F1).
+        """
+        cmds: list[list[str]] = []
+        if sdk_int >= 24:
+            # Android 7.0 a Android 16+: API nativa de ConnectivityManager vía shell
+            cmds.append(["shell", "cmd", "connectivity", "airplane-mode", "enable"])
+        # Respaldo universal en tabla global settings + apagado explícito de radios
+        cmds.append(["shell", "settings", "put", "global", "airplane_mode_on", "1"])
+        cmds.append(["shell", "svc", "wifi", "disable"])
+        cmds.append(["shell", "svc", "data", "disable"])
+        return cmds
+
+    def verify_or_enable_airplane_mode(
+        self,
+        output_dir: Path,
+        serial: str | None = None,
+        auto_enable: bool = True,
+        capture_screenshot_proof: bool = True,
+        expand_quick_settings: bool = False,
+    ) -> AirplaneModeAudit:
+        """
+        [Fase F1 - Aislamiento Radioeléctrico y Prueba Visual en RAM]:
+        1. Consulta vía ADB si el Modo Avión está activo ('airplane_mode_on' / 'cmd connectivity').
+        2. Si está desactivado y auto_enable=True, lo activa automáticamente e inhabilita Wi-Fi/Datos.
+        3. Captura un screenshot forense directo en RAM ('adb exec-out screencap -p') y opcionalmente
+           el árbol XML de UI en RAM ('uiautomator dump /dev/tty') sin escribir archivos temporales
+           en '/sdcard/' (corrigiendo la huella en disco de AvillaForensics FormPrint.cs).
+        4. Sella con SHA-256 la captura PNG y emite el certificado JSON de aislamiento F1.
+        """
+        output_dir.mkdir(parents=True, exist_ok=True)
+        executed_cmds: list[str] = []
+
+        # 1. Consultar estado inicial de Modo Avión (100% READ-ONLY)
+        raw_settings = self.run_safe(
+            ["shell", "settings", "get", "global", "airplane_mode_on"],
+            serial=serial,
+        ).decode("utf-8", errors="replace")
+        executed_cmds.append("adb shell settings get global airplane_mode_on")
+
+        raw_conn = ""
+        try:
+            raw_conn = self.run_safe(
+                ["shell", "cmd", "connectivity", "airplane-mode"],
+                serial=serial,
+            ).decode("utf-8", errors="replace")
+            executed_cmds.append("adb shell cmd connectivity airplane-mode")
+        except IPEDException:
+            pass
+
+        is_airplane_on = self.parse_airplane_mode_state(raw_settings, raw_conn)
+        auto_activated = False
+        wifi_disabled = is_airplane_on
+
+        # 2. Activar automáticamente Modo Avión si estaba apagado y el protocolo F1 lo exige
+        if not is_airplane_on and auto_enable:
+            for cmd_args in self.build_airplane_mode_activation_commands():
+                try:
+                    self.run_safe(cmd_args, serial=serial, allow_intrusive=True)
+                    executed_cmds.append("adb " + " ".join(cmd_args))
+                except IPEDException:
+                    continue
+
+            auto_activated = True
+            wifi_disabled = True
+
+            # Re-verificar estado tras activación automática
+            raw_settings_after = self.run_safe(
+                ["shell", "settings", "get", "global", "airplane_mode_on"],
+                serial=serial,
+            ).decode("utf-8", errors="replace")
+            is_airplane_on = self.parse_airplane_mode_state(raw_settings_after)
+
+        # 3. Capturar prueba visual de Modo Avión directamente en RAM (screencap -p)
+        screenshot_path_str: str | None = None
+        screenshot_sha256: str | None = None
+        ui_xml_sha256: str | None = None
+        dev_tag = serial or "usb_device"
+
+        if capture_screenshot_proof:
+            if expand_quick_settings:
+                try:
+                    self.run_safe(
+                        ["shell", "cmd", "statusbar", "expand-settings"],
+                        serial=serial,
+                        allow_intrusive=True,
+                    )
+                    executed_cmds.append("adb shell cmd statusbar expand-settings")
+                except IPEDException:
+                    pass
+
+            png_raw = self.run_safe(["exec-out", "screencap", "-p"], serial=serial)
+            executed_cmds.append("adb exec-out screencap -p")
+            shot = self.parse_png_screenshot(png_raw)
+
+            png_file = output_dir / f"F1_AirplaneMode_Proof_{dev_tag}.png"
+            png_file.write_bytes(shot.png_bytes)
+            screenshot_path_str = str(png_file)
+            screenshot_sha256 = shot.sha256
+
+            # Volcado de jerarquía UI en RAM hacia stdout (/dev/tty) sin contaminar /sdcard/
+            try:
+                xml_raw = self.run_safe(
+                    ["exec-out", "uiautomator", "dump", "/dev/tty"],
+                    serial=serial,
+                )
+                if b"<hierarchy" in xml_raw:
+                    ui_xml_sha256 = hashlib.sha256(xml_raw).hexdigest()
+                    xml_file = output_dir / f"F1_UIHierarchy_Proof_{dev_tag}.xml"
+                    xml_file.write_bytes(xml_raw)
+                    executed_cmds.append("adb exec-out uiautomator dump /dev/tty")
+            except IPEDException:
+                pass
+
+        status_msg = (
+            "AISLAMIENTO RF CERTIFICADO (MODO AVIÓN ACTIVO + PRUEBA PNG SHA-256)"
+            if is_airplane_on
+            else "ALERTA F1: MODO AVIÓN INACTIVO — EMPLEAR BOLSA DE FARADAY INMEDIATAMENTE"
+        )
+
+        audit = AirplaneModeAudit(
+            serial=dev_tag,
+            airplane_mode_enabled=is_airplane_on,
+            wifi_disabled=wifi_disabled,
+            auto_activated_by_examiner=auto_activated,
+            commands_executed=tuple(executed_cmds),
+            screenshot_path=screenshot_path_str,
+            screenshot_sha256=screenshot_sha256,
+            ui_hierarchy_xml_sha256=ui_xml_sha256,
+            timestamp_utc=datetime.now(UTC).isoformat(),
+            compliance_status=status_msg,
+        )
+
+        audit_json_path = output_dir / f"F1_RF_Isolation_Audit_{dev_tag}.json"
+        audit_json_path.write_text(
+            json.dumps(asdict(audit), indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        return audit
