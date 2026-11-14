@@ -136,10 +136,12 @@ def cmd_validate_imei(
     """[Fase F1 FCCO] Valida matemáticamente un número IMEI (15 dígitos) mediante el algoritmo de Luhn."""
     is_valid = validate_imei_luhn(imei)
     if is_valid:
-        console.print(f"[bold green]✔ IMEI VÁLIDO (Algoritmo Luhn superado):[/bold green] {imei}")
+        console.print(
+            f"[bold green][OK] IMEI VÁLIDO (Algoritmo Luhn superado):[/bold green] {imei}"
+        )
     else:
         console.print(
-            f"[bold red]✘ IMEI INVÁLIDO (Fallo de verificación Luhn / 15 dígitos):[/bold red] {imei}"
+            f"[bold red][ERROR] IMEI INVÁLIDO (Fallo de verificación Luhn / 15 dígitos):[/bold red] {imei}"
         )
         raise typer.Exit(code=1)
 
@@ -289,7 +291,7 @@ def cmd_sanitize_f5(
         cert_output_path=cert_output,
     )
     console.print(
-        f"[bold green]✔ Sanitización NIST SP 800-88 completada ({cert.files_zeroized_count} archivos purgados).[/bold green]"
+        f"[bold green][OK] Sanitización NIST SP 800-88 completada ({cert.files_zeroized_count} archivos purgados).[/bold green]"
     )
     console.print(f"[cyan]Certificado SHA-256:[/cyan] {cert.certificate_sha256}")
 
@@ -312,7 +314,7 @@ def cmd_unpack_ab(
     """Desempaqueta un respaldo .ab de Android nativamente en Python (sin Java ni abe.jar)."""
     sha256_hex, header = AndroidBackupUnpacker.unpack_file(ab_file, output_tar, password=password)
     console.print(
-        f"[bold green]✔ Backup Android v{header.version} desempaquetado con éxito:[/bold green] {output_tar}"
+        f"[bold green][OK] Backup Android v{header.version} desempaquetado con éxito:[/bold green] {output_tar}"
     )
     console.print(f"[cyan]SHA-256 del contenedor TAR:[/cyan] {sha256_hex}")
 
@@ -341,7 +343,7 @@ def cmd_seal_vault(
     sealed = ArgonVault.seal_evidence(raw_bytes, passphrase=passphrase, case_id=case_id)
     output_vault.write_bytes(sealed)
     console.print(
-        f"[bold green]✔ Bóveda Argon2id + AES-256-GCM creada:[/bold green] {output_vault}"
+        f"[bold green][OK] Bóveda Argon2id + AES-256-GCM creada:[/bold green] {output_vault}"
     )
 
 

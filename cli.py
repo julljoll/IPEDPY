@@ -61,9 +61,9 @@ RESET = "\033[0m"
 BOLD = "\033[1m"
 DIM = "\033[2m"
 
-OK_ICON = "[✓]"
-ERR_ICON = "[✗]"
-WARN_ICON = "[!]"
+OK_ICON = "[OK]"
+ERR_ICON = "[ERROR]"
+WARN_ICON = "[AVISO]"
 
 BANNER = f"""{AMARILLO}{BOLD}
    _____ _    _    /\\   ___  _____  _____     _   _  _____
@@ -219,7 +219,7 @@ def action_process_case() -> None:
     datasource: DataSource = (
         FolderDataSource(src_path) if src_path.is_dir() else ArchiveDataSource(src_path)
     )
-    print(f"\n{VERDE}[▶] Ejecutando Pipeline Forense IPEDPY en {out_dir}...{RESET}")
+    print(f"\n{VERDE}[>>] Ejecutando Pipeline Forense IPEDPY en {out_dir}...{RESET}")
     pipeline = ForensicPipeline(case_info=case_info, passphrase=passphrase)
     result = pipeline.run(datasource)
 
