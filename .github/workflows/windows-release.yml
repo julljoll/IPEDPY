@@ -1,4 +1,4 @@
-name: CI & Windows Forensic Build
+name: CI & Windows Forensic Build (.EXE & .VHDX Z:\ Drive)
 
 on:
   push:
@@ -39,8 +39,8 @@ jobs:
       - name: Run Pytest Suite
         run: uv run pytest -v --cov=ipedpy tests/
 
-  build-windows-executable:
-    name: Build Standalone Windows Executable (.exe)
+  build-windows-vhdx-and-executable:
+    name: Build Windows Virtual Drive (.VHDX Z:\) & Standalone (.exe)
     needs: quality-and-tests
     runs-on: windows-latest
 
@@ -70,19 +70,26 @@ jobs:
         run: |
           uv run pyinstaller packaging/windows/ipedpy.spec --clean
 
+      - name: Build Forensic Virtual Hard Disk (IPEDPY_Forensic_Lab.vhdx -> Z:\)
+        shell: pwsh
+        run: |
+          .\scripts\windows\build_forensic_vhdx.ps1 -SizeMB 2048 -DriveLetter "Z"
+
       - name: Smoke Test Windows Executable
         shell: pwsh
         run: |
           .\dist\ipedpy.exe android-matrix --sdk 34
 
-      - name: Upload Windows Portable Bundle
+      - name: Upload Windows .VHDX Virtual Drive & Portable Bundle
         uses: actions/upload-artifact@v4
         with:
-          name: IPEDPY-Windows-x64-Portable
+          name: IPEDPY-Windows-x64-VHDX-VirtualDrive-Z
           path: |
+            dist/IPEDPY_Forensic_Lab.vhdx
+            dist/IPEDPY_Forensic_Lab.vhdx.sha256
             dist/ipedpy.exe
-            tools/platform-tools/
-            install_windows.bat
-            install_windows.ps1
+            Iniciar_Unidad_Z.bat
+            cli.bat
+            cli.py
+            scripts/windows/
             README.md
-            LICENSE

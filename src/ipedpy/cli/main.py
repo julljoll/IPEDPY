@@ -1,7 +1,8 @@
 """
 CLI Forense Empresarial de IPEDPY (Windows 10/11 & Linux).
 Especializado en extracción y análisis de dispositivos Android (API 14 a 36+),
-criptografía Argon2id (RFC 9106) y verificación SHA-256 (NIST FIPS 180-4).
+criptografía Argon2id (RFC 9106), verificación SHA-256 (NIST FIPS 180-4)
+y cumplimiento normativo FCCO / SHA256.US (Fases F0 a F5 + Unidad Virtual .VHDX Z:\\).
 """
 
 from __future__ import annotations
@@ -23,10 +24,15 @@ from ipedpy.engine.pipeline import ForensicPipeline
 from ipedpy.hashing.hasher import MultiHasher
 from ipedpy.index.search_engine import ForensicSearchIndex
 from ipedpy.integrity.argon_kdf import ArgonVault
+from ipedpy.windows.vhdx_manager import (
+    sanitize_work_directory_nist800_88,
+    validate_imei_luhn,
+    verify_prcc_genesis_sha256,
+)
 
 app = typer.Typer(
     name="ipedpy",
-    help="IPEDPY - Suite Forense Móvil en Python (Argon2id + SHA-256 + Android Universal 4.0 a 16+)",
+    help="IPEDPY - Suite Forense Móvil en Python (Argon2id + SHA-256 + Android Universal 4.0 a 16+ + .VHDX Z:\\)",
     add_completion=False,
 )
 console = Console(width=140)
@@ -80,6 +86,94 @@ def cmd_hash(
     table.add_row("SHA-1", res.sha1)
     table.add_row("MD5 (Legado)", res.md5)
     console.print(table)
+
+
+@app.command("verify-prcc")
+def cmd_verify_prcc(
+    file_path: Annotated[
+        Path,
+        typer.Argument(
+            exists=True, readable=True, help="Archivo de evidencia recibida en laboratorio"
+        ),
+    ],
+    expected_sha256: Annotated[
+        str,
+        typer.Argument(help="Hash Génesis SHA-256 (64 caracteres) registrado en la Planilla PRCC"),
+    ],
+) -> None:
+    """[Fase F1/F2 FCCO] Verifica concordancia bit a bit entre el Hash Génesis de la PRCC y el archivo."""
+    res = verify_prcc_genesis_sha256(file_path, expected_sha256)
+
+    table = Table(title="Verificación de Integridad PRCC (COPP Art. 187 / ISO/IEC 27037)")
+    table.add_column("Campo Pericial", style="cyan")
+    table.add_column("Valor", style="white", no_wrap=True)
+    table.add_row("Evidencia", res.evidence_path)
+    table.add_row("Hash Génesis Esperado (PRCC)", res.expected_genesis_sha256)
+    table.add_row("Hash Calculado en Laboratorio", res.calculated_sha256)
+    table.add_row(
+        "Estado Etapa F3 (Análisis)",
+        "[bold green]DESBLOQUEADA (100% ÍNTEGRA)[/bold green]"
+        if res.verified_match
+        else "[bold red]BLOQUEADA (DISCREPANCIA CRÍTICA)[/bold red]",
+    )
+    console.print(table)
+
+    if not res.verified_match:
+        console.print(f"[bold red]{res.compliance_message}[/bold red]")
+        raise typer.Exit(code=2)
+    console.print(f"[bold green]{res.compliance_message}[/bold green]")
+
+
+@app.command("validate-imei")
+def cmd_validate_imei(
+    imei: Annotated[
+        str,
+        typer.Argument(help="Número IMEI de 15 dígitos del dispositivo móvil"),
+    ],
+) -> None:
+    """[Fase F1 FCCO] Valida matemáticamente un número IMEI (15 dígitos) mediante el algoritmo de Luhn."""
+    is_valid = validate_imei_luhn(imei)
+    if is_valid:
+        console.print(f"[bold green]✔ IMEI VÁLIDO (Algoritmo Luhn superado):[/bold green] {imei}")
+    else:
+        console.print(
+            f"[bold red]✘ IMEI INVÁLIDO (Fallo de verificación Luhn / 15 dígitos):[/bold red] {imei}"
+        )
+        raise typer.Exit(code=1)
+
+
+@app.command("sanitize-f5")
+def cmd_sanitize_f5(
+    work_dir: Annotated[
+        Path,
+        typer.Argument(
+            help="Directorio de copia de trabajo a sanitizar (Zeroization NIST SP 800-88)"
+        ),
+    ],
+    cert_output: Annotated[
+        Path,
+        typer.Argument(help="Ruta de salida para el Certificado/Acta JSON de Sanitización"),
+    ],
+    case_number: Annotated[
+        str,
+        typer.Option("--case-number", "-c", help="Número de expediente judicial"),
+    ] = "CASE-2026-001",
+    examiner: Annotated[
+        str,
+        typer.Option("--examiner", "-e", help="Nombre del perito responsable"),
+    ] = "Forensic Examiner",
+) -> None:
+    """[Fase F5 FCCO] Sanitiza con ceros (NIST SP 800-88 Rev. 1) una carpeta de trabajo y emite certificado firmado."""
+    cert = sanitize_work_directory_nist800_88(
+        target_dir=work_dir,
+        case_number=case_number,
+        examiner=examiner,
+        cert_output_path=cert_output,
+    )
+    console.print(
+        f"[bold green]✔ Sanitización NIST SP 800-88 completada ({cert.files_zeroized_count} archivos purgados).[/bold green]"
+    )
+    console.print(f"[cyan]Certificado SHA-256:[/cyan] {cert.certificate_sha256}")
 
 
 @app.command("unpack-ab")

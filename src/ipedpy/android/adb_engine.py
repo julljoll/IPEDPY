@@ -96,6 +96,14 @@ class AdbForensicEngine:
         exe_name = "adb.exe" if is_win else "adb"
 
         if is_win:
+            z_drive_adb = Path("Z:/bin/platform-tools") / exe_name
+            if z_drive_adb.is_file():
+                return z_drive_adb
+
+            fcco_adb = Path("C:/Forensics/bin") / exe_name
+            if fcco_adb.is_file():
+                return fcco_adb
+
             local_app_data = os.environ.get("LOCALAPPDATA", "")
             if local_app_data:
                 candidate = Path(local_app_data) / "IPEDPY" / "platform-tools" / exe_name

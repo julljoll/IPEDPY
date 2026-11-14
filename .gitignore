@@ -45,8 +45,11 @@ htmlcov/
 *.swp
 *.swo
 
-# Temporary data / output
+# Temporary data / output / virtual drives
 *.thumbs
 /tmp/
 output/
 cases/
+forensic_drive_z/
+*.vhdx
+*.vhdx.sha256

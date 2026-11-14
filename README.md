@@ -55,44 +55,70 @@ Haz **doble clic** en `install_windows.bat` desde el Explorador de Windows, o ej
 [4/4] Autodiagnóstico         ──► Ejecuta la matriz Android (API 14 a 36+) y certifica la instalación
 ```
 
+### Paso 3: Iniciar la Unidad Virtual Forense `Z:\` (`.VHDX`) y la Consola Interactiva
+Una vez instalado (o descargado el contenedor `.vhdx` desde GitHub Releases), simplemente haz **doble clic** en **`Iniciar_Unidad_Z.bat`** (o **`cli.bat`**):
+
+```powershell
+.\Iniciar_Unidad_Z.bat
+```
+
+Esto monta automáticamente la **Unidad Virtual Forense `Z:\`** con la estructura canónica de **`SHA256.US / Forensic Chief Compliance Officer`** y abre el menú interactivo guiado por las **Fases F0 a F5**:
+
+```text
+📂 Z:\ (Disco Virtual Forense .VHDX / SHA256_US_LAB)
+ ├── 📁 bin\iped\            ──► Motor IPEDPY y entorno Python aislado
+ ├── 📁 bin\platform-tools\  ──► Binarios oficiales adb.exe y fastboot.exe
+ ├── 📁 evidencias_f1_f2\    ──► Recepción de evidencias y validación de Hash Génesis (PRCC)
+ ├── 📁 casos_f3\            ──► Copias de trabajo pericial e índices SQLite FTS5
+ ├── 📁 dictamenes_f4\       ──► Dictámenes HTML5 interactivos y exportaciones JSON ISO 27050
+ └── 📁 sanitizacion_f5\     ──► Actas y certificados de borrado seguro NIST SP 800-88 Rev. 1
+```
+
+> [!NOTE]
+> **¿Quieres generar tu propio archivo `.vhdx` portable para llevar en USB o subir a Releases?**  
+> Ejecuta en PowerShell como Administrador:
+> ```powershell
+> .\scripts\windows\build_forensic_vhdx.ps1 -SizeMB 4096 -DriveLetter "Z"
+> ```
+> Esto creará `dist\IPEDPY_Forensic_Lab.vhdx` junto con su certificado `IPEDPY_Forensic_Lab.vhdx.sha256`.
+
 ---
 
-## 🗺️ 2. Flujo de Trabajo Forense Visual (De la Evidencia al Dictamen)
+## 🗺️ 2. Flujo de Trabajo Forense Visual (Ciclo ISO F0 a F5 en `Z:\`)
 
-El siguiente diagrama muestra cómo **IPEDPY** procesa cualquier fuente de evidencia digital garantizando preservación estricta de solo lectura:
+El siguiente diagrama muestra cómo **IPEDPY** procesa cualquier fuente de evidencia digital garantizando preservación estricta de solo lectura e integración con el ciclo pericial **F0–F5**:
 
 ```mermaid
 flowchart LR
-    subgraph Ingesta["1. Ingesta Solo-Lectura"]
-        A1["📁 Carpeta / Volcado"]
-        A2["📦 Contenedor .tar / .zip"]
-        A3["📱 Cellebrite .ufdr"]
-        A4["🤖 Android Backup .ab"]
+    subgraph Ingesta["F1 / F2: Ingesta & PRCC"]
+        A1["📱 IMEI Luhn (15 dígitos)"]
+        A2["🔢 Hash Génesis SHA-256\n(Bloqueo si difiere)"]
+        A3["💿 Montaje .VHDX Read-Only\n(Write-Blocker Lógico)"]
     end
 
-    subgraph Motor["2. Pipeline Forense IPEDPY"]
-        B1["🔢 MultiHasher\nSHA-256 + SHA-1 + MD5"]
-        B2["🗃️ Base NSRL / VIC\nFiltro de Hashes"]
-        B3["💬 Parsers Móviles\nWhatsApp • Telegram • Android • iOS"]
-        B4["🔪 SignatureCarver\nRecupera JPG • PNG • PDF borrados"]
-        B5["🕵️ Escáner MVT\nDetecta Pegasus / Stalkerware"]
+    subgraph Motor["F3: Pipeline Forense en Z:\casos_f3"]
+        B1["💬 Parsers Móviles\nWhatsApp • Telegram • UFED • Android 4-16+"]
+        B2["🔪 SignatureCarver\nRecupera JPG • PNG • PDF borrados"]
+        B3["🕵️ Escáner MVT\nDetecta Pegasus / Stalkerware"]
+        B4["🔍 Índice FTS5\nindex.sqlite"]
     end
 
-    subgraph Salida["3. Dictamen y Custodia"]
-        C1["🌐 report.html\nReporte Judicial Interactivo"]
-        C2["🔍 index.sqlite\nBuscador Ultrarrápido FTS5"]
-        C3["⛓️ custody.jsonl\nCadena Argon2id + HMAC-SHA256"]
-        C4["📄 items.json / items.csv\nExportación ISO/IEC 27050"]
+    subgraph Salida["F4 / F5: Dictamen & Sanitización"]
+        C1["🌐 Z:\dictamenes_f4\nreport.html + items.json"]
+        C2["⛓️ custody.jsonl\nArgon2id + HMAC-SHA256"]
+        C3["🧹 Z:\sanitizacion_f5\nZeroization NIST SP 800-88"]
     end
 
-    Ingesta --> B1 --> B2 --> B3 --> B4 --> B5 --> Salida
+    Ingesta --> B1 --> B2 --> B3 --> B4 --> Salida
 ```
 
 ---
 
 ## 🎓 3. Tutorial Práctico Paso a Paso (Casos Reales)
 
-En Windows, todos los comandos se ejecutan a través del lanzador **`.\ipedpy.bat`** (en Linux/macOS puedes usar `ipedpy`).
+Puedes operar **IPEDPY** de dos formas en Windows:
+- **Modo Menú Interactivo Guiado (F0 a F5)**: Ejecutando **`.\Iniciar_Unidad_Z.bat`** (o **`.\cli.bat`**) y eligiendo las opciones `[1]` a `[7]`.
+- **Modo Línea de Comandos Directa**: Ejecutando **`.\ipedpy.bat <comando>`** como se muestra en los siguientes escenarios:
 
 ### 🧪 Escenario 1: Verificar las Capacidades para un Teléfono Android
 Antes de intervenir un teléfono, consulta qué estrategia de extracción, esquema de cifrado y rutas de bases de datos utiliza su versión de Android:
@@ -184,6 +210,22 @@ Cuando necesitas transportar o resguardar una evidencia crítica protegida contr
 .\ipedpy.bat seal-vault "C:\Evidencias\msgstore.db" "C:\Custodia\msgstore_sellado.ipedv" `
     --case-id "EXP-2026-001" `
     --passphrase "Frase-Secreta-Perito-Forense"
+```
+
+---
+
+### ⚖️ Escenario 7: Cumplimiento Pericial `SHA256.US / FCCO` (IMEI Luhn, Verificación PRCC y Sanitización F5)
+Comandos diseñados específicamente para cumplir las reglas de bloqueo de etapa del ciclo pericial ISO/MUCC-2017 (`F1`, `F2` y `F5`):
+
+```powershell
+# 1. [Fase F1] Validar el IMEI de 15 dígitos mediante el algoritmo matemático de Luhn
+.\ipedpy.bat validate-imei "490154203237518"
+
+# 2. [Fase F2] Verificar que el Hash Génesis SHA-256 (64 chars) de la PRCC coincida al 100%
+.\ipedpy.bat verify-prcc "Z:\evidencias_f1_f2\backup.tar" "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+# 3. [Fase F5] Sanitizar (Zeroization NIST SP 800-88) la copia de trabajo y emitir Acta JSON firmada
+.\ipedpy.bat sanitize-f5 "Z:\casos_f3\EXP-2026-001" "Z:\sanitizacion_f5\Acta_EXP-2026-001.json" -c "EXP-2026-001" -e "Perito Jull"
 ```
 
 ---
