@@ -73,18 +73,33 @@ class WhatsAppAndroidExtractor:
         except sqlite3.OperationalError:
             pass
 
-        # Extraer mensajes
-        query = """
-            SELECT
-                m._id, m.chat_row_id, m.from_me, m.key_id, m.sender_jid_row_id,
-                m.timestamp, m.message_type, m.text_data,
-                mm.file_path, mm.file_size, mm.mime_type, mm.file_hash,
-                ml.latitude, ml.longitude
-            FROM message m
-            LEFT JOIN message_media mm ON m._id = mm.message_row_id
-            LEFT JOIN message_location ml ON m._id = ml.message_row_id
-            ORDER BY m.timestamp ASC
-        """
+        # Extraer mensajes (soportando bases con o sin tablas auxiliares message_media / message_location)
+        cursor.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('message_media', 'message_location')"
+        )
+        aux_tables = {r["name"] for r in cursor.fetchall()}
+        if "message_media" in aux_tables and "message_location" in aux_tables:
+            query = """
+                SELECT
+                    m._id, m.chat_row_id, m.from_me, m.key_id, m.sender_jid_row_id,
+                    m.timestamp, m.message_type, m.text_data,
+                    mm.file_path, mm.file_size, mm.mime_type, mm.file_hash,
+                    ml.latitude, ml.longitude
+                FROM message m
+                LEFT JOIN message_media mm ON m._id = mm.message_row_id
+                LEFT JOIN message_location ml ON m._id = ml.message_row_id
+                ORDER BY m.timestamp ASC
+            """
+        else:
+            query = """
+                SELECT
+                    m._id, m.chat_row_id, m.from_me, m.key_id, m.sender_jid_row_id,
+                    m.timestamp, m.message_type, m.text_data,
+                    NULL AS file_path, NULL AS file_size, NULL AS mime_type, NULL AS file_hash,
+                    NULL AS latitude, NULL AS longitude
+                FROM message m
+                ORDER BY m.timestamp ASC
+            """
         try:
             cursor.execute(query)
             for row in cursor.fetchall():

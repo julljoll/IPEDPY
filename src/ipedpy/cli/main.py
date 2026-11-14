@@ -15,7 +15,13 @@ from rich.table import Table
 
 from ipedpy.android.ab_unpacker import AndroidBackupUnpacker
 from ipedpy.android.version_matrix import AndroidVersionMatrix
+from ipedpy.core.case import CaseInfo
+from ipedpy.core.datasource import DataSource
+from ipedpy.datasource.archive import ArchiveDataSource
+from ipedpy.datasource.folder import FolderDataSource
+from ipedpy.engine.pipeline import ForensicPipeline
 from ipedpy.hashing.hasher import MultiHasher
+from ipedpy.index.search_engine import ForensicSearchIndex
 from ipedpy.integrity.argon_kdf import ArgonVault
 
 app = typer.Typer(
@@ -125,6 +131,103 @@ def cmd_seal_vault(
     console.print(
         f"[bold green]✔ Bóveda Argon2id + AES-256-GCM creada:[/bold green] {output_vault}"
     )
+
+
+@app.command("process")
+def cmd_process(
+    source_path: Annotated[
+        Path,
+        typer.Argument(exists=True, help="Carpeta o contenedor forense (.tar, .zip, .ufdr, .ab)"),
+    ],
+    output_dir: Annotated[
+        Path,
+        typer.Argument(help="Directorio de salida del caso procesado"),
+    ],
+    case_number: Annotated[
+        str,
+        typer.Option("--case-number", "-c", help="Número de expediente judicial"),
+    ] = "CASE-2026-001",
+    examiner: Annotated[
+        str,
+        typer.Option("--examiner", "-e", help="Nombre del perito forense"),
+    ] = "Forensic Examiner",
+    passphrase: Annotated[
+        str,
+        typer.Option(
+            "--passphrase",
+            "-k",
+            help="Frase de paso para firmar la cadena de custodia con Argon2id",
+        ),
+    ] = "IPEDPY-Default-Custody-Key",
+    ab_password: Annotated[
+        str | None,
+        typer.Option("--ab-password", help="Contraseña opcional si la fuente es un .ab cifrado"),
+    ] = None,
+) -> None:
+    """Ejecuta el pipeline forense completo sobre una carpeta o imagen (.tar/.zip/.ufdr/.ab)."""
+    case_info = CaseInfo(
+        case_number=case_number,
+        investigator=examiner,
+        description=f"Procesamiento Forense de {source_path.name}",
+        output_dir=output_dir,
+    )
+    datasource: DataSource
+    if source_path.is_dir():
+        datasource = FolderDataSource(source_path)
+    else:
+        datasource = ArchiveDataSource(source_path, ab_password=ab_password)
+
+    pipeline = ForensicPipeline(case_info=case_info, passphrase=passphrase)
+    result = pipeline.run(datasource)
+
+    table = Table(title=f"Resumen de Procesamiento Forense — Caso {case_number}")
+    table.add_column("Métrica / Entregable", style="cyan")
+    table.add_column("Resultado", style="bold green", no_wrap=True)
+    table.add_row("Ítems y Sub-ítems Procesados", str(len(result.processed_items)))
+    table.add_row("Alertas Spyware / MVT", str(result.threat_alerts_count))
+    table.add_row("Dictamen HTML Interactivo", str(result.html_report_path))
+    table.add_row("Exportación JSON (ISO 27050)", str(result.json_report_path))
+    table.add_row("Exportación CSV", str(result.csv_report_path))
+    table.add_row("Índice de Búsqueda FTS5", str(result.index_db_path))
+    table.add_row("Cadena de Custodia Argon2id", str(result.custody_log_path))
+    console.print(table)
+
+
+@app.command("search")
+def cmd_search(
+    case_dir: Annotated[
+        Path,
+        typer.Argument(exists=True, help="Directorio del caso procesado que contiene index.sqlite"),
+    ],
+    query: Annotated[
+        str,
+        typer.Argument(help="Consulta de texto completo FTS5 o término booleano"),
+    ],
+) -> None:
+    """Realiza búsquedas de texto completo (FTS5) sobre el índice de un caso procesado."""
+    db_path = case_dir / "index.sqlite" if case_dir.is_dir() else case_dir
+    idx = ForensicSearchIndex(db_path)
+    try:
+        hits = idx.search(query)
+    finally:
+        idx.close()
+
+    table = Table(title=f"Resultados de Búsqueda FTS5 para '{query}' ({len(hits)} coincidencias)")
+    table.add_column("ID", style="cyan", justify="right")
+    table.add_column("Nombre", style="bold green")
+    table.add_column("Categorías", style="magenta")
+    table.add_column("SHA-256", style="yellow", no_wrap=True)
+    table.add_column("Extracto", style="white")
+
+    for h in hits:
+        table.add_row(
+            str(h.item_id),
+            h.name,
+            ", ".join(h.categories),
+            (h.sha256 or "—")[:16] + ("…" if h.sha256 else ""),
+            h.snippet[:80],
+        )
+    console.print(table)
 
 
 if __name__ == "__main__":
