@@ -22,6 +22,7 @@ from ipedpy.core.case import CaseInfo
 from ipedpy.core.datasource import DataSource
 from ipedpy.datasource.archive import ArchiveDataSource
 from ipedpy.datasource.folder import FolderDataSource
+from ipedpy.datasource.raw_ntfs import RawNtfsDataSource
 from ipedpy.engine.pipeline import ForensicPipeline
 from ipedpy.hashing.hasher import MultiHasher
 from ipedpy.index.search_engine import ForensicSearchIndex
@@ -388,6 +389,8 @@ def cmd_process(
     datasource: DataSource
     if source_path.is_dir():
         datasource = FolderDataSource(source_path)
+    elif source_path.suffix.lower() in (".dd", ".raw", ".img"):
+        datasource = RawNtfsDataSource(source_path)
     else:
         datasource = ArchiveDataSource(source_path, ab_password=ab_password)
 
