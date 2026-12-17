@@ -22,6 +22,7 @@ from ipedpy.index.search_engine import ForensicSearchIndex
 from ipedpy.integrity.argon_kdf import DEFAULT_ARGON2_PARAMS, Argon2Parameters
 from ipedpy.integrity.chained_log import ChainedCustodyLog
 from ipedpy.parsers.base import BaseParser
+from ipedpy.parsers.desktop import DESKTOP_PARSERS
 from ipedpy.parsers.mobile.android.parser import AndroidSystemParser
 from ipedpy.parsers.mobile.telegram.parser import TelegramParser
 from ipedpy.parsers.mobile.threat_intel import ThreatIntelligenceScanner
@@ -82,6 +83,7 @@ class ForensicPipeline:
             TelegramParser(),
             UfedParser(),
             AndroidSystemParser(),
+            *DESKTOP_PARSERS,
         ]
 
     def run(self, datasource: DataSource) -> PipelineExecutionResult:
