@@ -16,6 +16,9 @@ from ipedpy.parsers.mobile.whatsapp.ios import WhatsAppIOSExtractor
 class WhatsAppParser(BaseParser):
     """Parser forense que interpreta bases de datos SQLite de WhatsApp en Android e iOS."""
 
+    def __init__(self, *, android_only: bool = False) -> None:
+        self.android_only = android_only
+
     @property
     def name(self) -> str:
         return "WhatsAppParser"
@@ -27,7 +30,7 @@ class WhatsAppParser(BaseParser):
         ):
             return True
         if lower_name == "chatstorage.sqlite":
-            return True
+            return not self.android_only
         if lower_name == "wa.db":
             return True
         return False

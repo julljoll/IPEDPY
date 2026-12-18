@@ -129,18 +129,31 @@ def test_adb_parse_getprop_and_png_screenshot() -> None:
 def test_cli_commands(tmp_path: Path) -> None:
     from typer.testing import CliRunner
 
-    from ipedpy.cli.main import app
+    from ipedpy.cli.main import app, create_android_datasource
+    from ipedpy.datasource.archive import ArchiveDataSource
+    from ipedpy.datasource.folder import FolderDataSource
 
     runner = CliRunner()
-    res_matrix = runner.invoke(app, ["android-matrix", "--sdk", "34"])
-    assert res_matrix.exit_code == 0
-    assert "Android 14.0" in res_matrix.stdout
+    help_result = runner.invoke(app, ["--help"])
+    assert help_result.exit_code == 0
+    assert "analyze" in help_result.stdout
+    assert "search" in help_result.stdout
+    assert "extract-usb" not in help_result.stdout
+    assert "sanitize-f5" not in help_result.stdout
+    assert "android-matrix" not in help_result.stdout
 
-    sample_file = tmp_path / "evidence.bin"
-    sample_file.write_bytes(b"abc")
-    res_hash = runner.invoke(app, ["hash", str(sample_file)])
-    assert res_hash.exit_code == 0
-    assert "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" in res_hash.stdout
+    raw_image = tmp_path / "userdata.img"
+    raw_image.write_bytes(b"android-image")
+    assert isinstance(create_android_datasource(raw_image), FolderDataSource)
+
+    backup = tmp_path / "backup.tar"
+    backup.write_bytes(b"")
+    assert isinstance(create_android_datasource(backup), ArchiveDataSource)
+
+    unrelated = tmp_path / "desktop.e01"
+    unrelated.write_bytes(b"not an Android image")
+    with pytest.raises(ValueError, match="Formato de evidencia Android no soportado"):
+        create_android_datasource(unrelated)
 
 
 def test_airplane_mode_auto_activation_and_ram_screenshot_proof(

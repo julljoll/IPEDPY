@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 """
 Especificación PyInstaller para generar el binario autónomo ipedpy.exe en Windows x64.
-Incluye bindings CFFI de Argon2id, Cryptography y todos los parsers móviles de Android/iOS.
+Incluye dependencias para el analizador forense de imágenes Android.
 """
 
 from pathlib import Path

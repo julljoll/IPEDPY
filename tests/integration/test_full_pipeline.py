@@ -9,9 +9,11 @@ from typer.testing import CliRunner
 
 from ipedpy.cli.main import app
 from ipedpy.core.case import CaseInfo
+from ipedpy.core.item import Item
 from ipedpy.datasource.folder import FolderDataSource
 from ipedpy.engine.pipeline import ForensicPipeline
 from ipedpy.integrity.argon_kdf import FAST_TEST_PARAMS
+from ipedpy.parsers.mobile.whatsapp.parser import WhatsAppParser
 
 
 def _create_synthetic_mobile_evidence_folder(root: Path) -> None:
@@ -118,3 +120,43 @@ def test_full_forensic_pipeline_and_cli_execution(tmp_path: Path) -> None:
     search_res = runner.invoke(app, ["search", str(output_dir), "verify"])
     assert search_res.exit_code == 0
     assert "Msg_1" in search_res.stdout
+
+
+def test_large_android_raw_image_is_carved_without_desktop_parsers(tmp_path: Path) -> None:
+    image_path = tmp_path / "userdata.img"
+    image_size = 26 * 1024 * 1024
+    photo = b"\xff\xd8\xff\xe0\x00\x10ANDROID_PHOTO\xff\xd9"
+    photo_offset = image_size - len(photo) - 32
+
+    with image_path.open("wb") as image_file:
+        image_file.truncate(image_size)
+        image_file.seek(photo_offset)
+        image_file.write(photo)
+
+    output_dir = tmp_path / "raw_image_case"
+    pipeline = ForensicPipeline(
+        case_info=CaseInfo(
+            case_number="ANDROID-RAW-01",
+            investigator="Examiner",
+            description="Android raw image",
+            output_dir=output_dir,
+        ),
+        passphrase="Test-Passphrase-2026",
+        argon_params=FAST_TEST_PARAMS,
+    )
+
+    parser_names = {parser.name for parser in pipeline.parsers}
+    assert parser_names == {"AndroidSystemParser", "TelegramParser", "UfedParser", "WhatsAppParser"}
+    android_whatsapp_parser = next(
+        parser for parser in pipeline.parsers if isinstance(parser, WhatsAppParser)
+    )
+    assert not android_whatsapp_parser.can_parse(
+        Item(id=2, name="ChatStorage.sqlite", path="/private/ChatStorage.sqlite")
+    )
+
+    result = pipeline.run(FolderDataSource(image_path))
+    carved_photos = [item for item in result.processed_items if item.ext == "jpg"]
+    assert len(carved_photos) == 1
+    assert carved_photos[0].file_offset == photo_offset
+    assert carved_photos[0].hash_sha256 is not None
+    assert result.html_report_path.is_file()
