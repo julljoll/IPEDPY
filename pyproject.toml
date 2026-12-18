@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "ipedpy"
 version = "0.3.0"
-description = "IPEDPY - Enterprise Android & Mobile Digital Forensics Engine (Argon2id + SHA-256)"
+description = "IPEDPY - Android phone forensic image analysis (SHA-256, carving, and reporting)"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "GPL-3.0-or-later"

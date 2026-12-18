@@ -204,3 +204,10 @@ def test_whatsapp_parser_pipeline_integration(tmp_path: Path) -> None:
     msg2_item = items[2]
     assert msg2_item.get_extra_attribute(ExtraProperties.GEO_LATITUDE) == -23.55052
     assert msg2_item.get_extra_attribute(ExtraProperties.COMMUNICATION_DIRECTION) == "Outgoing"
+
+
+def test_android_only_whatsapp_parser_ignores_ios_database() -> None:
+    parser = WhatsAppParser(android_only=True)
+    item = Item(id=1, name="ChatStorage.sqlite", path="/private/ChatStorage.sqlite")
+
+    assert not parser.can_parse(item)

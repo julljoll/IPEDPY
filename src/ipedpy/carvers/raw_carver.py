@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
+from mmap import mmap
 
 from ipedpy.core.item import Item
 
@@ -64,7 +65,13 @@ class SignatureCarver:
     def __init__(self, signatures: tuple[CarverSignature, ...] = DEFAULT_SIGNATURES) -> None:
         self.signatures = signatures
 
-    def carve_bytes(self, parent_item: Item, data: bytes) -> list[tuple[Item, bytes]]:
+    def carve_bytes(
+        self,
+        parent_item: Item,
+        data: bytes | mmap,
+        *,
+        include_payload: bool = True,
+    ) -> list[tuple[Item, bytes]]:
         """
         Escanea un bloque binario y retorna una lista de tuplas (carved_item, carved_bytes).
         """
@@ -80,7 +87,8 @@ class SignatureCarver:
 
                 footer_idx = data.find(sig.footer, idx + len(sig.header))
                 if footer_idx == -1:
-                    break
+                    start_pos = idx + len(sig.header)
+                    continue
 
                 end_offset = footer_idx + len(sig.footer)
                 length = end_offset - idx
@@ -115,8 +123,10 @@ class SignatureCarver:
                     )
                     carved_item.add_category(sig.category)
                     carved_item.add_label("CARVED_RECOVERED")
-                    carved_results.append((carved_item, payload))
+                    carved_results.append((carved_item, payload if include_payload else b""))
 
-                start_pos = end_offset
+                    start_pos = end_offset
+                else:
+                    start_pos = idx + len(sig.header)
 
         return carved_results

@@ -9,6 +9,8 @@ Cadena de Custodia (Argon2id + HMAC-SHA256) y Dictámenes HTML/JSON/CSV.
 from __future__ import annotations
 
 import hashlib
+import io
+import mmap
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,7 +24,6 @@ from ipedpy.index.search_engine import ForensicSearchIndex
 from ipedpy.integrity.argon_kdf import DEFAULT_ARGON2_PARAMS, Argon2Parameters
 from ipedpy.integrity.chained_log import ChainedCustodyLog
 from ipedpy.parsers.base import BaseParser
-from ipedpy.parsers.desktop import DESKTOP_PARSERS
 from ipedpy.parsers.mobile.android.parser import AndroidSystemParser
 from ipedpy.parsers.mobile.telegram.parser import TelegramParser
 from ipedpy.parsers.mobile.threat_intel import ThreatIntelligenceScanner
@@ -79,11 +80,10 @@ class ForensicPipeline:
         self.threat_scanner = ThreatIntelligenceScanner()
 
         self.parsers: list[BaseParser] = [
-            WhatsAppParser(),
+            WhatsAppParser(android_only=True),
             TelegramParser(),
             UfedParser(),
             AndroidSystemParser(),
-            *DESKTOP_PARSERS,
         ]
 
     def run(self, datasource: DataSource) -> PipelineExecutionResult:
@@ -122,15 +122,23 @@ class ForensicPipeline:
                             generated_subitems.extend(parsed_children)
 
                     # 4. Ejecución de Data Carving si procede
-                    if (
-                        self.enable_carving
-                        and root_item.size > 0
-                        and root_item.size <= 25 * 1024 * 1024
-                    ):
+                    if self.enable_carving and root_item.size > 0:
                         stream.seek(0)
-                        raw_bytes = stream.read()
-                        for carved_item, _ in self.carver.carve_bytes(root_item, raw_bytes):
-                            generated_subitems.append(carved_item)
+                        try:
+                            stream_handle = stream.fileno()
+                        except (AttributeError, io.UnsupportedOperation):
+                            for carved_item, _ in self.carver.carve_bytes(
+                                root_item, stream.read(), include_payload=False
+                            ):
+                                generated_subitems.append(carved_item)
+                        else:
+                            with mmap.mmap(
+                                stream_handle, 0, access=mmap.ACCESS_READ
+                            ) as raw_image:
+                                for carved_item, _ in self.carver.carve_bytes(
+                                    root_item, raw_image, include_payload=False
+                                ):
+                                    generated_subitems.append(carved_item)
 
                 if generated_subitems:
                     root_item.has_children = True

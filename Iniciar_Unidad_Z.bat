@@ -1,5 +1,5 @@
 @echo off
 REM ============================================================================
-REM SHA256.US / IPEDPY - Lanzador One-Click de Unidad Virtual Forense Z:\ (.VHDX)
+REM IPEDPY - Lanzador de compatibilidad; ya no monta ni requiere una unidad Z:\.
 REM ============================================================================
 call "%~dp0cli.bat" %*

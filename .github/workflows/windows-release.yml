@@ -1,4 +1,4 @@
-name: CI & Windows Forensic Build (.EXE & .VHDX Z:\ Drive)
+name: CI & Android Forensic Analysis CLI
 
 on:
   push:
@@ -40,8 +40,8 @@ jobs:
       - name: Run Pytest Suite
         run: uv run --no-sync pytest -v --cov=ipedpy tests/
 
-  build-windows-vhdx-and-executable:
-    name: Build Windows Virtual Drive (.VHDX Z:\) & Standalone (.exe)
+  build-windows-executable:
+    name: Build standalone Android analysis CLI
     needs: quality-and-tests
     runs-on: windows-latest
 
@@ -60,38 +60,26 @@ jobs:
           uv pip install --python .venv --only-binary :all: hatchling editables
           uv pip install --python .venv --no-build-isolation -e ".[dev,packaging]"
 
-      - name: Download Official Google Android Platform-Tools for Windows
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path "tools" -Force | Out-Null
-          Invoke-WebRequest -Uri "https://dl.google.com/android/repository/platform-tools-latest-windows.zip" -OutFile "tools\platform-tools.zip"
-          Expand-Archive -Path "tools\platform-tools.zip" -DestinationPath "tools" -Force
-          Remove-Item "tools\platform-tools.zip" -Force
-
       - name: Build Standalone ipedpy.exe
         run: |
           uv run --no-sync pyinstaller packaging/windows/ipedpy.spec --clean
 
-      - name: Build Forensic Virtual Hard Disk (IPEDPY_Forensic_Lab.vhdx -> Z:\)
-        shell: pwsh
-        run: |
-          .\scripts\windows\build_forensic_vhdx.ps1 -SizeMB 2048 -DriveLetter "Z"
-
       - name: Smoke Test Windows Executable
         shell: pwsh
         run: |
-          .\dist\ipedpy.exe android-matrix --sdk 34
+          $help = .\dist\ipedpy.exe --help
+          if ($LASTEXITCODE -ne 0 -or $help -notmatch "analyze" -or $help -notmatch "search") {
+            throw "La CLI debe exponer el análisis y la búsqueda Android."
+          }
+          if ($help -match "extract-usb|sanitize-f5|android-matrix|seal-vault") {
+            throw "La CLI todavía expone opciones ajenas al análisis de imágenes Android."
+          }
 
-      - name: Upload Windows .VHDX Virtual Drive & Portable Bundle
+      - name: Upload Windows Android analysis CLI
         uses: actions/upload-artifact@v4
         with:
-          name: IPEDPY-Windows-x64-VHDX-VirtualDrive-Z
+          name: IPEDPY-Windows-x64-Android-Analysis
           path: |
-            dist/IPEDPY_Forensic_Lab.vhdx
-            dist/IPEDPY_Forensic_Lab.vhdx.sha256
             dist/ipedpy.exe
-            Iniciar_Unidad_Z.bat
-            cli.bat
-            cli.py
-            scripts/windows/
             README.md
+            LICENSE

@@ -5,9 +5,6 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from typer.testing import CliRunner
-
-from ipedpy.cli.main import app
 from ipedpy.windows.vhdx_manager import (
     ForensicDriveLayout,
     VhdxForensicManager,
@@ -95,18 +92,3 @@ def test_vhdx_forensic_manager_scripts_and_layout(tmp_path: Path) -> None:
 
     dismount_script = VhdxForensicManager.generate_diskpart_dismount_script(vhdx_file)
     assert "detach vdisk" in dismount_script
-
-
-def test_cli_fcco_commands(tmp_path: Path) -> None:
-    runner = CliRunner()
-
-    # 1. validate-imei
-    r_imei = runner.invoke(app, ["validate-imei", "490154203237518"])
-    assert r_imei.exit_code == 0
-
-    # 2. verify-prcc
-    ev = tmp_path / "sample.dd"
-    ev.write_bytes(b"RAW_EVIDENCE_BYTES")
-    digest = hashlib.sha256(b"RAW_EVIDENCE_BYTES").hexdigest()
-    r_prcc = runner.invoke(app, ["verify-prcc", str(ev), digest])
-    assert r_prcc.exit_code == 0
